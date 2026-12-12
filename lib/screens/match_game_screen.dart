@@ -1255,8 +1255,6 @@ class _MatchGameScreenState extends State<MatchGameScreen>
                 ],
               ),
             ),
-
-            NativeAdWidget(),
           ],
         ),
       ),

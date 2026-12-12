@@ -335,9 +335,6 @@ class _HomeScreenState extends State<HomeScreen> {
       body: Column(
         children: [
           Expanded(child: IndexedStack(index: selectedIndex, children: pages)),
-          // Native ad on the home tab only — gameplay and real-time
-          // battle tabs stay ad-free to avoid stealing interaction.
-          if (selectedIndex == 0) NativeAdWidget(),
         ],
       ),
       bottomNavigationBar: NavigationBar(

@@ -247,7 +247,14 @@ class GameData extends ChangeNotifier {
       final newest = notifications.first;
       final id = newest['id'] as String?;
       final read = newest['read'] as bool? ?? false;
-      if (id != null && id != _lastLocalNotifiedId && !read) {
+      // Only surface FRESH notifications (< 24h old). Without this, an old
+      // unread inbox item (e.g. "Your opponent is waiting!" from a battle
+      // played weeks ago) pops up as a new local notification whenever the
+      // per-device shown-flag is missing (fresh install / cleared data).
+      final createdAt = DateTime.tryParse(newest['createdAt'] as String? ?? '');
+      final fresh = createdAt != null &&
+          DateTime.now().difference(createdAt) < const Duration(hours: 24);
+      if (id != null && id != _lastLocalNotifiedId && !read && fresh) {
         _lastLocalNotifiedId = id;
         // Best-effort; never fail a sync over a notification.
         unawaited(

@@ -21,7 +21,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 ///    test ads only). Override for release with:
 ///    --dart-define=ADMOB_REWARDED_ID=ca-app-pub-XXXX/YYYY
 ///    --dart-define=ADMOB_INTERSTITIAL_ID=ca-app-pub-XXXX/YYYY
-///    --dart-define=ADMOB_NATIVE_ID=ca-app-pub-XXXX/YYYY
 ///    --dart-define=ADMOB_APP_OPEN_ID=ca-app-pub-XXXX/YYYY
 ///    --dart-define=ADMOB_REWARDED_INTERSTITIAL_ID=ca-app-pub-XXXX/YYYY
 ///  - The AdMob *application* ID lives in AndroidManifest.xml / Info.plist and
@@ -38,10 +37,6 @@ class AdsService with WidgetsBindingObserver {
       'ca-app-pub-3940256099942544/1033173712';
   static const String _iosTestInterstitialId =
       'ca-app-pub-3940256099942544/4411468910';
-  static const String _androidTestNativeId =
-      'ca-app-pub-3940256099942544/2247696110';
-  static const String _iosTestNativeId =
-      'ca-app-pub-3940256099942544/3986624511';
   static const String _androidTestAppOpenId =
       'ca-app-pub-3940256099942544/9257395921';
   static const String _iosTestAppOpenId =
@@ -86,12 +81,6 @@ class AdsService with WidgetsBindingObserver {
     const override = String.fromEnvironment('ADMOB_INTERSTITIAL_ID');
     if (override.isNotEmpty) return override;
     return Platform.isIOS ? _iosTestInterstitialId : _androidTestInterstitialId;
-  }
-
-  String get nativeAdUnitId {
-    const override = String.fromEnvironment('ADMOB_NATIVE_ID');
-    if (override.isNotEmpty) return override;
-    return Platform.isIOS ? _iosTestNativeId : _androidTestNativeId;
   }
 
   String get appOpenAdUnitId {
@@ -393,141 +382,5 @@ class AdsService with WidgetsBindingObserver {
       return;
     }
     await showInterstitial();
-  }
-
-  /// Dart-side factory id — must match the platform ad factories registered
-  /// in MainActivity.kt (Android) and AppDelegate.swift (iOS).
-  static const String nativeAdFactoryId = 'picturegames_native';
-}
-
-/// Self-managing AdMob Native Advanced ad: loads on first layout, collapses to
-/// zero height while loading or on load failure, disposes itself. The ad view
-/// itself is built by the platform factories (icon, headline, body, media, CTA).
-class NativeAdWidget extends StatefulWidget {
-  const NativeAdWidget({super.key});
-
-  @override
-  State<NativeAdWidget> createState() => _NativeAdWidgetState();
-}
-
-class _NativeAdWidgetState extends State<NativeAdWidget> {
-  NativeAd? _ad;
-  bool _loaded = false;
-  int _attempts = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    final NativeAd ad = NativeAd(
-      adUnitId: AdsService.instance.nativeAdUnitId,
-      factoryId: AdsService.nativeAdFactoryId,
-      request: const AdRequest(),
-      listener: NativeAdListener(
-        onAdLoaded: (Ad ad) {
-          debugPrint('[ads] native loaded');
-          if (mounted) setState(() => _loaded = true);
-        },
-        onAdFailedToLoad: (Ad ad, LoadAdError error) {
-          // code 0 = no fill (unit OK, no demand); code 1/3 point at the unit
-          // id or the unit's TYPE in the AdMob console — a Banner unit cannot
-          // serve native ads and always returns no-fill.
-          debugPrint(
-              '[ads] native failed: code ${error.code} ${error.domain}: ${error.message}');
-          ad.dispose();
-          _ad = null;
-          // Retry a few times with backoff — factory warm-up and transient
-          // no-fill both resolve on later attempts.
-          _attempts += 1;
-          if (_attempts <= 3 && mounted) {
-            Future<void>.delayed(Duration(seconds: 10 * _attempts), () {
-              if (mounted && !_loaded) _load();
-            });
-          }
-        },
-      ),
-    );
-    _ad = ad;
-    // Never let an ad failure (tests, offline, uncreated ad unit) crash the
-    // host screen.
-    _loadSafely(ad);
-  }
-
-  void _load() {
-    if (!AdsService.instance.isSupported) return;
-    final NativeAd ad = NativeAd(
-      adUnitId: AdsService.instance.nativeAdUnitId,
-      factoryId: AdsService.nativeAdFactoryId,
-      request: const AdRequest(),
-      listener: NativeAdListener(
-        onAdLoaded: (Ad ad) {
-          debugPrint('[ads] native loaded');
-          if (mounted) setState(() => _loaded = true);
-        },
-        onAdFailedToLoad: (Ad ad, LoadAdError error) {
-          debugPrint(
-              '[ads] native failed: code ${error.code} ${error.domain}: ${error.message}');
-          ad.dispose();
-          _ad = null;
-          _attempts += 1;
-          if (_attempts <= 3 && mounted) {
-            Future<void>.delayed(Duration(seconds: 10 * _attempts), () {
-              if (mounted && !_loaded) _load();
-            });
-          }
-        },
-      ),
-    );
-    _ad = ad;
-    _loadSafely(ad);
-  }
-
-  /// `ad.load()` can throw PlatformException SYNCHRONOUSLY (e.g. a missing
-  /// native ad factory) — `.catchError` only traps async errors, so a bare
-  /// call escapes into initState and, worse, the retry listener never fires.
-  void _loadSafely(NativeAd ad) {
-    try {
-      ad.load().catchError((Object _) {});
-    } catch (err) {
-      debugPrint('[ads] native load threw synchronously: $err');
-      ad.dispose();
-      _ad = null;
-      _attempts += 1;
-      if (_attempts <= 3 && mounted) {
-        Future<void>.delayed(Duration(seconds: 10 * _attempts), () {
-          if (mounted && !_loaded) _load();
-        });
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    _ad?.dispose();
-    _ad = null;
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final NativeAd? ad = _ad;
-    if (!_loaded || ad == null) {
-      return const SizedBox.shrink();
-    }
-    return SafeArea(
-      top: false,
-      child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0xFFEDEEF4)),
-        ),
-        // Bounded box: the platform factory renders inside it. The native
-        // template (headline + media + body + CTA) needs ~250-280 logical px.
-        height: 280,
-        child: AdWidget(ad: ad),
-      ),
-    );
   }
 }
